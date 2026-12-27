@@ -15,6 +15,7 @@ var MAX_NAME_STORE_LEN = 80;
 var MAX_SECTOR_LEN = 120;
 var DAILY_SEND_CAP = 300;
 var PER_EMAIL_COOLDOWN_HOURS = 24;
+var RETENTION_MONTHS = 12;
 var SHEET_NAME = 'Signups';
 var LOCK_WAIT_MS = 25000;
 
@@ -25,14 +26,11 @@ var EMAIL_SUBJECT = 'Your free tender starter pack — Netwrx Solutions';
 var PROMPT_URL = 'https://www.netwrxsolutions.com/tender/prompt-plain.txt';
 var GUIDE_URL = 'https://www.netwrxsolutions.com/tender/guide.html';
 var COACH_URL = 'https://www.netwrxsolutions.com/tender/';
+var UNSUB_PAGE_URL = 'https://www.netwrxsolutions.com/tender/unsubscribe.html';
 var FROM_NAME = 'Netwrx Solutions';
 
-function doGet(e) {
-  var p = (e && e.parameter) || {};
-  if (p.action === 'unsubscribe' && p.token) {
-    return handleUnsubscribePage_(String(p.token).trim(), p.confirm === '1');
-  }
-  return HtmlService.createHtmlOutput('<p>Tender signup service.</p>');
+function doGet() {
+  return HtmlService.createHtmlOutput('<p>Tender signup API. Use the Netwrx Solutions website.</p>');
 }
 
 function doPost(e) {
@@ -41,6 +39,10 @@ function doPost(e) {
 
   if (!isAllowedOrigin_(origin)) {
     return jsonResponse_({ ok: false, message: 'Request not accepted.' });
+  }
+
+  if (String(params.action || '').toLowerCase() === 'unsubscribe') {
+    return handleUnsubscribePost_(params);
   }
 
   if (params.company_url && String(params.company_url).trim()) {
@@ -65,6 +67,8 @@ function doPost(e) {
     if (!acquired) {
       return jsonResponse_({ ok: false, message: 'Please try again in a moment.' });
     }
+
+    maybeRunDailyCleanup_();
 
     if (!checkSendAllowed_()) {
       return jsonResponse_({
@@ -119,6 +123,98 @@ function doPost(e) {
   }
 }
 
+function handleUnsubscribePost_(params) {
+  var token = String(params.token || '').trim();
+  if (!isValidToken_(token)) {
+    return jsonResponse_({ ok: false, message: 'This unsubscribe link is not valid.' });
+  }
+
+  var lock = LockService.getScriptLock();
+  var acquired = false;
+  try {
+    acquired = lock.tryLock(LOCK_WAIT_MS);
+    if (!acquired) {
+      return jsonResponse_({ ok: false, message: 'Please try again in a moment.' });
+    }
+
+    var email = emailForToken_(token);
+    if (!email) {
+      return jsonResponse_({ ok: false, message: 'This unsubscribe link is not valid.' });
+    }
+
+    markAllUnsubscribedForEmail_(email);
+
+    return jsonResponse_({
+      ok: true,
+      message: 'You are unsubscribed from tender tips and updates from Netwrx Solutions.'
+    });
+  } finally {
+    if (acquired) {
+      try {
+        SpreadsheetApp.flush();
+      } catch (flushErr) {
+        Logger.log(flushErr);
+      }
+      lock.releaseLock();
+    }
+  }
+}
+
+/**
+ * Run on a daily time-driven trigger (create manually in Apps Script → Triggers).
+ * Does not create triggers automatically.
+ */
+function cleanupOldNonMarketingRecords() {
+  var lock = LockService.getScriptLock();
+  var acquired = false;
+  try {
+    acquired = lock.tryLock(LOCK_WAIT_MS);
+    if (!acquired) {
+      throw new Error('Could not acquire lock for cleanup');
+    }
+    return cleanupOldNonMarketingRecordsUnlocked_();
+  } finally {
+    if (acquired) {
+      try {
+        SpreadsheetApp.flush();
+      } catch (flushErr) {
+        Logger.log(flushErr);
+      }
+      lock.releaseLock();
+    }
+  }
+}
+
+function maybeRunDailyCleanup_() {
+  var props = PropertiesService.getScriptProperties();
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (props.getProperty('cleanup_date') === today) {
+    return;
+  }
+  cleanupOldNonMarketingRecordsUnlocked_();
+  props.setProperty('cleanup_date', today);
+}
+
+function cleanupOldNonMarketingRecordsUnlocked_() {
+  var sheet = getSheet_();
+  var data = sheet.getDataRange().getValues();
+  var cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - RETENTION_MONTHS);
+  var deleted = 0;
+  for (var i = data.length - 1; i >= 1; i--) {
+    var marketing = String(data[i][4]).toLowerCase();
+    if (marketing === 'yes') {
+      continue;
+    }
+    var ts = data[i][0];
+    if (ts instanceof Date && ts.getTime() < cutoff.getTime()) {
+      sheet.deleteRow(i + 1);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
 function parseRequest_(e) {
   if (e && e.postData && e.postData.contents) {
     try {
@@ -135,42 +231,8 @@ function jsonResponse_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function handleUnsubscribePage_(token, confirmed) {
-  if (!token || token.length < 20 || token.length > 80) {
-    return pageHtml_('<p>Invalid link.</p>', 'Unsubscribe');
-  }
-
-  var email = emailForToken_(token);
-  if (!email) {
-    return pageHtml_('<p>This unsubscribe link is not valid.</p>', 'Unsubscribe');
-  }
-
-  if (!confirmed) {
-    var confirmUrl =
-      ScriptApp.getService().getUrl() +
-      '?action=unsubscribe&token=' +
-      encodeURIComponent(token) +
-      '&confirm=1';
-    var body =
-      '<p>Unsubscribe <strong>' +
-      escapeHtml_(email) +
-      '</strong> from occasional tender tips and updates from Netwrx Solutions?</p>' +
-      '<p><a class="btn" href="' +
-      escapeHtml_(confirmUrl) +
-      '" target="_top">Yes, unsubscribe</a></p>' +
-      '<p class="muted">You will still be able to use the free guide on our website.</p>';
-    return pageHtml_(body, 'Confirm unsubscribe');
-  }
-
-  markAllUnsubscribedForEmail_(email);
-  var body =
-    '<p>You are unsubscribed from tender tips and updates from Netwrx Solutions.</p>' +
-    '<p>You can still use the free guide at <a href="' +
-    escapeHtml_(GUIDE_URL) +
-    '" target="_top">' +
-    escapeHtml_(GUIDE_URL) +
-    '</a>.</p>';
-  return pageHtml_(body, 'Unsubscribed');
+function isValidToken_(token) {
+  return token && token.length >= 20 && token.length <= 80 && /^[0-9a-f-]+$/i.test(token);
 }
 
 function emailForToken_(token) {
@@ -195,30 +257,8 @@ function markAllUnsubscribedForEmail_(email) {
   }
 }
 
-function pageHtml_(bodyInner, title) {
-  var html =
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>' +
-    escapeHtml_(title) +
-    '</title>' +
-    '<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;line-height:1.5}' +
-    'a{color:#0366d6}a.btn{display:inline-block;padding:.6rem 1.2rem;background:#111;color:#fff;text-decoration:none;border-radius:8px}' +
-    '.muted{color:#555;font-size:.95rem}</style></head><body>' +
-    bodyInner +
-    '</body></html>';
-  return HtmlService.createHtmlOutput(html).setTitle(title);
-}
-
-function escapeHtml_(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function sendStarterPackEmail_(email, firstName, token, marketing) {
-  var unsubUrl = ScriptApp.getService().getUrl() + '?action=unsubscribe&token=' + encodeURIComponent(token);
+  var unsubUrl = UNSUB_PAGE_URL + '?token=' + encodeURIComponent(token);
   var greeting = firstName ? 'Hi ' + firstName + ',' : 'Hello,';
 
   var body =
@@ -237,7 +277,7 @@ function sendStarterPackEmail_(email, firstName, token, marketing) {
     (marketing
       ? 'You asked to receive occasional tender tips and updates. '
       : 'You did not sign up for marketing emails. ') +
-    'To unsubscribe from future tips and updates, open this link in your browser and confirm:\n' +
+    'To unsubscribe from future tips and updates, open this link and click confirm:\n' +
     unsubUrl +
     '\n\n' +
     'Questions? Reply to this email or write to scott@netwrxsolutions.com.\n\n' +

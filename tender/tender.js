@@ -180,6 +180,7 @@
       fetch(url, {
         method: 'POST',
         mode: 'cors',
+        credentials: 'omit',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: body,
         signal: controller ? controller.signal : undefined
@@ -225,11 +226,5 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     loadPrompt();
-    if (!webAppUrl() && form) {
-      setStatus(
-        'info',
-        'Copy the prompt free above, or open the guide below. Email signup will work once the site owner connects the form.'
-      );
-    }
   });
 })();
