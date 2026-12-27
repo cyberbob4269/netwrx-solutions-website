@@ -133,7 +133,7 @@ function sendStarterPackEmail_(email, firstName, token, marketing) {
 
   GmailApp.sendEmail(email, EMAIL_SUBJECT, body, {
     name: FROM_NAME,
-    from: Session.getActiveUser().getEmail()
+    replyTo: 'scott@netwrxsolutions.com'
   });
 }
 
