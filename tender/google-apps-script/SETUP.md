@@ -63,16 +63,22 @@ Until `webAppUrl` is set, the page shows the prompt and guide but **does not cla
 ## What the script does (abuse protection)
 
 - **Honeypot** hidden field — bots that fill it get a fake success with no email.
-- **Email validation** and length limits on all fields.
-- **No visitor text in email body** except a sanitised first name in the greeting; the rest is fixed template with site links.
+- **One email address only** — commas, semicolons and spaces are rejected (Gmail would otherwise treat commas as multiple recipients).
+- **First name** — optional letters-only (A–Z), max 40 characters; anything else is ignored in the email greeting.
+- **Marketing consent wording** is stored from the script constant, not from the browser.
+- **No visitor-supplied text in the email body** beyond that optional first name; links are fixed URLs on this site.
 - **Spreadsheet formula injection** — values starting with `=`, `+`, `-`, `@` are stored with a leading apostrophe.
-- **One pack per email per 24 hours**.
-- **Daily send cap** (80 by default — below typical Gmail/Workspace sending limits; edit `DAILY_SEND_CAP` in `Code.gs` if needed).
-- **Unsubscribe token** is a random UUID per signup.
+- **LockService** around send + sheet write so concurrent signups cannot bypass cooldown or daily cap.
+- **Row written only after email sends successfully** — a failed send does not trigger the 24-hour resend lockout.
+- **One pack per email per 24 hours** (successful sends only).
+- **Daily send cap** (300 by default) and **`MailApp.getRemainingDailyQuota()`** — sends stop when either limit is hit.
+- **Unsubscribe** — confirm button on the web app page (safe if link scanners prefetch the URL); unsubscribes every row for that email address.
+
+The website submits signups with **`fetch`** (POST, `Content-Type: text/plain`, JSON body) and reads a **JSON** response from `doPost`. Allowed site origins: **www** and **non-www** `netwrxsolutions.com`, plus `localhost` for testing.
 
 ## Optional: local testing
 
-While running the site on `http://localhost:8080`, the script accepts that origin for `postMessage` responses. Production uses `https://www.netwrxsolutions.com` only.
+Use `http://localhost:8080` — it is in the allowed origins list. Set `webAppUrl` in `tender/config.js` to your deployed `/exec` URL. **CORS on the web app response can only be fully confirmed after deployment** (submit once from the live or local page and check the form shows success, not a network error).
 
 ## Troubleshooting
 

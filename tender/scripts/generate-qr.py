@@ -16,11 +16,18 @@ def main():
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # PNG
-    img = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    # PNG (print-friendly, at least 1200px)
+    img = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=24, border=4)
     img.add_data(URL)
     img.make(fit=True)
-    png = img.make_image(fill_color="black", back_color="white")
+    png = img.make_image(fill_color="black", back_color="white").convert("RGB")
+    min_px = 1200
+    w, h = png.size
+    if w < min_px or h < min_px:
+        from PIL import Image
+
+        scale = max(min_px / w, min_px / h)
+        png = png.resize((int(w * scale), int(h * scale)), Image.Resampling.NEAREST)
     png_path = OUT_DIR / "tender-page.png"
     png.save(png_path)
 

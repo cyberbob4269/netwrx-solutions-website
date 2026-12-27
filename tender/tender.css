@@ -38,6 +38,12 @@ main{padding:32px 0 24px}
   border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg-2);
   white-space:pre-wrap;word-break:break-word;
 }
+.prompt-full{
+  display:none;width:100%;min-height:10rem;margin-top:12px;font-size:.82rem;line-height:1.45;
+  border:1px solid var(--line-2);border-radius:12px;padding:14px;background:var(--bg-2);color:var(--text);
+  resize:vertical;font-family:inherit;
+}
+.prompt-full.prompt-fallback-visible{display:block}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 22px;border-radius:999px;font-weight:600;font-size:1rem;text-decoration:none;border:1px solid transparent;cursor:pointer;font-family:inherit;transition:transform .15s ease,filter .15s ease}
 .btn:hover{transform:translateY(-1px)}
 .btn-white{background:#fff;color:#06070b;border:none}

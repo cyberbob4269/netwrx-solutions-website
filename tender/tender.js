@@ -1,15 +1,15 @@
 (function () {
   var PROMPT_URL = 'prompt-plain.txt';
-  var CONSENT_LABEL =
-    'I agree to receive occasional tender tips and updates by email from Netwrx Solutions. I can unsubscribe at any time.';
+  var FETCH_TIMEOUT_MS = 90000;
 
   var promptText = '';
   var copyBtn = document.getElementById('copy-prompt');
   var preview = document.getElementById('prompt-preview');
+  var promptFull = document.getElementById('prompt-full');
   var form = document.getElementById('starter-pack-form');
   var statusEl = document.getElementById('form-status');
   var submitBtn = document.getElementById('submit-pack');
-  var frame = document.getElementById('signup-frame');
+  var submitInFlight = false;
 
   function setStatus(kind, message) {
     if (!statusEl) return;
@@ -23,6 +23,20 @@
     return (cfg.webAppUrl || '').trim();
   }
 
+  function isValidEmail(email) {
+    if (!email || email.length > 254) return false;
+    if (/[,;\s]/.test(email)) return false;
+    if ((email.match(/@/g) || []).length !== 1) return false;
+    return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email);
+  }
+
+  function sanitizeFirstNameClient(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    if (!/^[A-Za-z]{1,40}$/.test(s)) return '';
+    return s;
+  }
+
   function loadPrompt() {
     return fetch(PROMPT_URL)
       .then(function (r) {
@@ -34,10 +48,59 @@
         if (preview) {
           preview.textContent = promptText.slice(0, 420) + (promptText.length > 420 ? '…' : '');
         }
+        if (promptFull) {
+          promptFull.value = promptText;
+        }
       })
       .catch(function () {
-        if (preview) preview.textContent = 'Could not load the prompt. Use the link in your starter pack email, or try again later.';
+        if (preview) {
+          preview.textContent = 'Could not load the prompt here. Use Download as text or request the starter pack by email.';
+        }
       });
+  }
+
+  function copyExecCommand(text) {
+    var ta = promptFull;
+    var detached = false;
+    if (!ta) {
+      ta = document.createElement('textarea');
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      detached = true;
+    }
+    ta.value = text;
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    if (detached) {
+      document.body.removeChild(ta);
+    }
+    return ok;
+  }
+
+  function copyWithFallback(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () {
+        return copyExecCommand(text);
+      });
+    }
+    return Promise.resolve(copyExecCommand(text));
+  }
+
+  function showCopyFallbackUI() {
+    if (!promptFull) return;
+    promptFull.classList.add('prompt-fallback-visible');
+    promptFull.focus();
+    promptFull.select();
+    setStatus('info', 'Select all (tap and hold the text box, then Copy) or use Download as text.');
   }
 
   if (copyBtn) {
@@ -47,41 +110,34 @@
         setStatus('err', 'The prompt is still loading. Try again in a moment.');
         return;
       }
-      function done(ok) {
+      copyWithFallback(text).then(function (ok) {
         if (ok) {
           copyBtn.textContent = 'Copied';
           setTimeout(function () {
             copyBtn.textContent = 'Copy prompt';
           }, 2500);
         } else {
-          setStatus('err', 'Copy failed. Select the text on the guide page or use the email we send you.');
+          setStatus(
+            'info',
+            'Your browser blocked automatic copy. Use Download as text, or select from the box below.'
+          );
+          showCopyFallbackUI();
         }
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { done(true); }).catch(function () { done(false); });
-      } else {
-        done(false);
-      }
+      });
     });
   }
 
-  window.addEventListener('message', function (ev) {
-    if (!ev.data || ev.data.type !== 'tender-signup') return;
-    var allowed = ['https://www.netwrxsolutions.com', 'http://localhost:8080', 'http://127.0.0.1:8080'];
-    if (allowed.indexOf(ev.origin) === -1) return;
-    if (ev.data.ok) {
-      setStatus('ok', ev.data.message || 'Check your inbox for the starter pack (and your spam folder just in case).');
-      if (form) form.reset();
-      if (submitBtn) submitBtn.disabled = false;
-    } else {
-      setStatus('err', ev.data.message || 'Something went wrong. Email scott@netwrxsolutions.com and we will help.');
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
+  function finishSubmit(ok, message) {
+    submitInFlight = false;
+    if (submitBtn) submitBtn.disabled = false;
+    setStatus(ok ? 'ok' : 'err', message);
+    if (ok && form) form.reset();
+  }
 
   if (form) {
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (submitInFlight) return;
 
       var hp = form.querySelector('[name="company_url"]');
       if (hp && hp.value) {
@@ -91,8 +147,8 @@
 
       var email = (form.querySelector('[name="email"]') || {}).value || '';
       email = email.trim().toLowerCase();
-      if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        setStatus('err', 'Enter a valid email address.');
+      if (!isValidEmail(email)) {
+        setStatus('err', 'Enter one valid email address.');
         return;
       }
 
@@ -105,47 +161,71 @@
         return;
       }
 
-      var firstName = ((form.querySelector('[name="first_name"]') || {}).value || '').trim();
-      if (firstName.length > 80) firstName = firstName.slice(0, 80);
-
+      var firstName = sanitizeFirstNameClient((form.querySelector('[name="first_name"]') || {}).value);
       var sector = (form.querySelector('[name="sector"]') || {}).value || '';
       var marketing = !!(form.querySelector('[name="marketing_consent"]') || {}).checked;
 
       setStatus('info', 'Sending…');
+      submitInFlight = true;
       if (submitBtn) submitBtn.disabled = true;
 
-      var payload = document.createElement('form');
-      payload.method = 'POST';
-      payload.action = url;
-      payload.target = 'signup-frame';
-      payload.style.display = 'none';
+      var body = JSON.stringify({
+        email: email,
+        first_name: firstName,
+        sector: sector,
+        marketing_consent: marketing ? 'yes' : 'no',
+        origin: window.location.origin,
+        company_url: hp ? hp.value : ''
+      });
 
-      function add(name, value) {
-        var input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = name;
-        input.value = value;
-        payload.appendChild(input);
-      }
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timeoutId = setTimeout(function () {
+        if (controller) controller.abort();
+      }, FETCH_TIMEOUT_MS);
 
-      add('email', email);
-      add('first_name', firstName);
-      add('sector', sector);
-      add('marketing_consent', marketing ? 'yes' : 'no');
-      add('consent_wording', CONSENT_LABEL);
-      add('origin', window.location.origin);
-      add('company_url', hp ? hp.value : '');
-
-      document.body.appendChild(payload);
-      payload.submit();
-      document.body.removeChild(payload);
-
-      setTimeout(function () {
-        if (submitBtn && submitBtn.disabled) {
-          submitBtn.disabled = false;
-          setStatus('err', 'No response from the server. Check your connection and try again in a minute.');
-        }
-      }, 45000);
+      fetch(url, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: body,
+        signal: controller ? controller.signal : undefined
+      })
+        .then(function (res) {
+          return res.text().then(function (text) {
+            var data;
+            try {
+              data = JSON.parse(text);
+            } catch (err) {
+              throw new Error('bad response');
+            }
+            if (!res.ok && (!data || data.ok === undefined)) {
+              throw new Error('http');
+            }
+            return data;
+          });
+        })
+        .then(function (data) {
+          clearTimeout(timeoutId);
+          if (data.ok) {
+            finishSubmit(true, data.message || 'Check your inbox for the starter pack (and your spam folder just in case).');
+          } else {
+            finishSubmit(false, data.message || 'Something went wrong. Email scott@netwrxsolutions.com and we will help.');
+          }
+        })
+        .catch(function (err) {
+          clearTimeout(timeoutId);
+          if (err && err.name === 'AbortError') {
+            finishSubmit(
+              false,
+              'This is taking longer than usual. Check your inbox in a few minutes before you try again, to avoid duplicate emails.'
+            );
+            return;
+          }
+          finishSubmit(
+            false,
+            'Could not reach the signup service. Check your connection and try again, or email scott@netwrxsolutions.com.'
+          );
+        });
     });
   }
 

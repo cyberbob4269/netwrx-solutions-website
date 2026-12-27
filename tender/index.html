@@ -37,6 +37,7 @@
     <section class="card" aria-labelledby="prompt-h">
       <h2 id="prompt-h" style="margin-top:0;font-size:1.2rem">Copy the prompt</h2>
       <div id="prompt-preview" class="prompt-preview" aria-hidden="true"></div>
+      <textarea id="prompt-full" class="prompt-full" readonly aria-label="Full tender coach prompt"></textarea>
       <div class="btns no-print">
         <button type="button" class="btn btn-grad" id="copy-prompt">Copy prompt</button>
         <a class="btn btn-line" href="prompt-plain.txt" download>Download as text</a>
@@ -61,7 +62,7 @@
         <input type="email" id="email" name="email" required autocomplete="email" maxlength="254" inputmode="email">
 
         <label for="first_name">First name <span class="muted">(optional)</span></label>
-        <input type="text" id="first_name" name="first_name" autocomplete="given-name" maxlength="80">
+        <input type="text" id="first_name" name="first_name" autocomplete="given-name" maxlength="40" pattern="[A-Za-z]*" title="Letters only, up to 40 characters">
 
         <label for="sector">Business sector</label>
         <select id="sector" name="sector">
@@ -89,12 +90,10 @@
 
         <button type="submit" class="btn btn-white" id="submit-pack">Send starter pack</button>
       </form>
-
-      <iframe name="signup-frame" id="signup-frame" class="hp" title="Form response"></iframe>
     </section>
 
     <p class="muted">Prefer to read here? <a href="guide.html">Open the full tender guide</a> (print-friendly).</p>
-    <p class="muted">Free help: <a href="https://www.sdpscotland.co.uk/" rel="noopener noreferrer">Supplier Development Programme</a> and Business Gateway.</p>
+    <p class="muted">Free help: <a href="https://www.sdpscotland.co.uk/" rel="noopener noreferrer">Supplier Development Programme</a> and <a href="https://www.bgateway.com/" rel="noopener noreferrer">Business Gateway</a>.</p>
   </div>
 </main>
 
