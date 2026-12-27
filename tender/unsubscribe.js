@@ -80,9 +80,11 @@
       })
       .then(function (data) {
         clearTimeout(timeoutId);
-        stripTokenFromUrl();
-        if (confirmBox) confirmBox.hidden = true;
+        inFlight = false;
         if (data.ok) {
+          stripTokenFromUrl();
+          if (confirmBox) confirmBox.hidden = true;
+          if (btn) btn.disabled = true;
           setStatus(
             'ok',
             data.message || 'You are unsubscribed from tender tips and updates. You can still use the free guide on our website.'
@@ -91,7 +93,6 @@
           setStatus('err', data.message || 'Could not unsubscribe. Email scott@netwrxsolutions.com.');
           if (btn) btn.disabled = false;
         }
-        inFlight = false;
       })
       .catch(function () {
         clearTimeout(timeoutId);
