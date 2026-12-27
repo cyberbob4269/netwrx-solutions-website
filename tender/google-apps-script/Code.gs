@@ -29,7 +29,7 @@ var FROM_NAME = 'Netwrx Solutions';
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action === 'unsubscribe' && p.token) {
-  return handleUnsubscribePage_(String(p.token).trim(), p.confirm === '1');
+    return handleUnsubscribePage_(String(p.token).trim(), p.confirm === '1');
   }
   return HtmlService.createHtmlOutput('<p>Tender signup service.</p>');
 }
