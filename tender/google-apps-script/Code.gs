@@ -10,7 +10,8 @@ var SITE_ORIGINS = [
   'http://127.0.0.1:8080'
 ];
 var MAX_EMAIL_LEN = 254;
-var MAX_NAME_LEN = 40;
+var MAX_NAME_GREETING_LEN = 40;
+var MAX_NAME_STORE_LEN = 80;
 var MAX_SECTOR_LEN = 120;
 var DAILY_SEND_CAP = 300;
 var PER_EMAIL_COOLDOWN_HOURS = 24;
@@ -51,7 +52,8 @@ function doPost(e) {
     return jsonResponse_({ ok: false, message: 'Enter a valid email address.' });
   }
 
-  var firstName = sanitizeFirstName_(params.first_name);
+  var firstNameStored = storeFirstName_(params.first_name);
+  var firstNameGreeting = greetingFirstName_(firstNameStored);
   var sector = sanitizeSector_(params.sector);
   var marketing = String(params.marketing_consent || '').toLowerCase() === 'yes';
   var consentWording = marketing ? MARKETING_CONSENT_WORDING : '';
@@ -79,12 +81,12 @@ function doPost(e) {
     }
 
     var token = Utilities.getUuid();
-    sendStarterPackEmail_(email, firstName, token, marketing);
+    sendStarterPackEmail_(email, firstNameGreeting, token, marketing);
 
     var row = [
       new Date(),
       safeCell_(email),
-      safeCell_(firstName),
+      safeCell_(firstNameStored),
       safeCell_(sector),
       marketing ? 'yes' : 'no',
       safeCell_(consentWording),
@@ -107,6 +109,11 @@ function doPost(e) {
     });
   } finally {
     if (acquired) {
+      try {
+        SpreadsheetApp.flush();
+      } catch (flushErr) {
+        Logger.log(flushErr);
+      }
       lock.releaseLock();
     }
   }
@@ -281,15 +288,37 @@ function normalizeEmail_(raw) {
   if (!e || e.length > MAX_EMAIL_LEN) return '';
   if (e.indexOf(',') !== -1 || e.indexOf(';') !== -1 || e.indexOf(' ') !== -1) return '';
   if ((e.match(/@/g) || []).length !== 1) return '';
-  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(e)) return '';
+  if (!/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(e)) return '';
   return e;
 }
 
-function sanitizeFirstName_(raw) {
-  var s = String(raw || '').trim();
-  if (!s) return '';
-  if (!/^[A-Za-z]{1,40}$/.test(s)) return '';
-  return s.slice(0, MAX_NAME_LEN);
+function storeFirstName_(raw) {
+  var s = String(raw || '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim();
+  if (s.length > MAX_NAME_STORE_LEN) {
+    s = s.slice(0, MAX_NAME_STORE_LEN);
+  }
+  return s;
+}
+
+function greetingFirstName_(stored) {
+  var s = String(stored || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!s || s.length > MAX_NAME_GREETING_LEN) {
+    return '';
+  }
+  if (!/^[\p{L}'’\- ]+$/u.test(s)) {
+    return '';
+  }
+  if (/\s{2,}/.test(s)) {
+    return '';
+  }
+  if (/^['’\-\s]/.test(s) || /['’\-\s]$/.test(s)) {
+    return '';
+  }
+  return s;
 }
 
 function sanitizeSector_(raw) {
@@ -332,8 +361,7 @@ function checkSendAllowed_() {
     props.setProperty('send_count', '0');
     count = 0;
   }
-  var cap = Math.min(DAILY_SEND_CAP, remaining);
-  return count < cap;
+  return count < DAILY_SEND_CAP;
 }
 
 function incrementDailyCount_() {

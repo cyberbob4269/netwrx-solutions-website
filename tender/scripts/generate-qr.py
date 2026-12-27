@@ -29,7 +29,9 @@ def main():
         scale = max(min_px / w, min_px / h)
         png = png.resize((int(w * scale), int(h * scale)), Image.Resampling.NEAREST)
     png_path = OUT_DIR / "tender-page.png"
-    png.save(png_path)
+    png.save(png_path, dpi=(300, 300))
+    w, h = png.size
+    assert w >= 1200 and h >= 1200, f"PNG must be at least 1200px, got {w}x{h}"
 
     # SVG
     svg_path = OUT_DIR / "tender-page.svg"

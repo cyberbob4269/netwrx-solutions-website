@@ -64,14 +64,14 @@ Until `webAppUrl` is set, the page shows the prompt and guide but **does not cla
 
 - **Honeypot** hidden field — bots that fill it get a fake success with no email.
 - **One email address only** — commas, semicolons and spaces are rejected (Gmail would otherwise treat commas as multiple recipients).
-- **First name** — optional letters-only (A–Z), max 40 characters; anything else is ignored in the email greeting.
+- **First name** — stored as entered (control characters stripped, max 80 characters). Email greeting uses Unicode letters, hyphens, apostrophes and single spaces (max 40); otherwise “Hello,”.
 - **Marketing consent wording** is stored from the script constant, not from the browser.
 - **No visitor-supplied text in the email body** beyond that optional first name; links are fixed URLs on this site.
 - **Spreadsheet formula injection** — values starting with `=`, `+`, `-`, `@` are stored with a leading apostrophe.
 - **LockService** around send + sheet write so concurrent signups cannot bypass cooldown or daily cap.
 - **Row written only after email sends successfully** — a failed send does not trigger the 24-hour resend lockout.
 - **One pack per email per 24 hours** (successful sends only).
-- **Daily send cap** (300 by default) and **`MailApp.getRemainingDailyQuota()`** — sends stop when either limit is hit.
+- **Daily send cap** (300 by default) while **`MailApp.getRemainingDailyQuota()`** is at least 1; our counter stops at 300 even if Google’s remaining quota is higher.
 - **Unsubscribe** — confirm button on the web app page (safe if link scanners prefetch the URL); unsubscribes every row for that email address.
 
 The website submits signups with **`fetch`** (POST, `Content-Type: text/plain`, JSON body) and reads a **JSON** response from `doPost`. Allowed site origins: **www** and **non-www** `netwrxsolutions.com`, plus `localhost` for testing.

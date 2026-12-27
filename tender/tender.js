@@ -27,14 +27,7 @@
     if (!email || email.length > 254) return false;
     if (/[,;\s]/.test(email)) return false;
     if ((email.match(/@/g) || []).length !== 1) return false;
-    return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email);
-  }
-
-  function sanitizeFirstNameClient(raw) {
-    var s = String(raw || '').trim();
-    if (!s) return '';
-    if (!/^[A-Za-z]{1,40}$/.test(s)) return '';
-    return s;
+    return /^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email);
   }
 
   function loadPrompt() {
@@ -161,7 +154,8 @@
         return;
       }
 
-      var firstName = sanitizeFirstNameClient((form.querySelector('[name="first_name"]') || {}).value);
+      var firstName = ((form.querySelector('[name="first_name"]') || {}).value || '').trim();
+      if (firstName.length > 80) firstName = firstName.slice(0, 80);
       var sector = (form.querySelector('[name="sector"]') || {}).value || '';
       var marketing = !!(form.querySelector('[name="marketing_consent"]') || {}).checked;
 
